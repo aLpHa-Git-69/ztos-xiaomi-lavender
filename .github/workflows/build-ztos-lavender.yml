@@ -15,6 +15,11 @@ on:
         description: "Zerone-Laboratories/ztOS git ref (branch or tag)"
         required: false
         default: "main"
+      boot_only:
+        description: "Build only the 3 panel boot-*.img images and attach to tag_name"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -75,6 +80,7 @@ jobs:
           sudo usermod --add-subgids 100000-165535 runner || true
 
       - name: Checkout Zerone-Laboratories/ztOS
+        if: ${{ !inputs.boot_only }}
         uses: actions/checkout@v4
         with:
           repository: Zerone-Laboratories/ztOS
@@ -83,6 +89,7 @@ jobs:
           fetch-depth: 1
 
       - name: Build ztOS aarch64 GSI natively on ARM64
+        if: ${{ !inputs.boot_only }}
         run: |
           cd ztos-src
           # Remove stale gpg-agent Unix sockets before bsdtar packs the GSI (prevents pax socket warnings breaking STAGE-OK detection)
@@ -176,6 +183,7 @@ jobs:
           ls -lh "$PMOS_OUT" "$PMOS_OUT/boot" "$PMOS_OUT/boot/dtbs/qcom"
 
       - name: Assemble flashable xiaomi-lavender ztOS images
+        if: ${{ !inputs.boot_only }}
         env:
           SSH_PUBKEY: ${{ github.event.inputs.ssh_pubkey }}
         run: |
@@ -198,10 +206,43 @@ jobs:
           sudo chown -R runner:runner "$GITHUB_WORKSPACE/release-assets"
           ls -lh "$GITHUB_WORKSPACE/release-assets"
 
+      - name: Build boot-only panel images
+        if: ${{ inputs.boot_only }}
+        run: |
+          set -euo pipefail
+          PMOS_OUT="$RUNNER_TEMP/pmos-lavender"
+          OUT_DIR="$GITHUB_WORKSPACE/release-assets"
+          mkdir -p "$OUT_DIR"
+          for pair in "tianma:initramfs-nt36672a" "shenchao:initramfs-nt36672a" "boe:initramfs-boe"; do
+            panel="${pair%%:*}"
+            initfs="${pair##*:}"
+            glued="$RUNNER_TEMP/vmlinuz-${panel}.dtb"
+            cat "$PMOS_OUT/boot/vmlinuz" "$PMOS_OUT/boot/dtbs/qcom/sdm660-xiaomi-lavender-${panel}.dtb" > "$glued"
+            python3 "$GITHUB_WORKSPACE/scripts/mkbootimg_v0.py" \
+              --kernel "$glued" \
+              --ramdisk "$PMOS_OUT/$initfs" \
+              --base 0x00000000 \
+              --kernel_offset 0x00008000 \
+              --ramdisk_offset 0x01000000 \
+              --second_offset 0x00f00000 \
+              --tags_offset 0x00000100 \
+              --pagesize 4096 \
+              --header_version 0 \
+              --cmdline "msm.prefer_mdp5=false" \
+              -o "$OUT_DIR/ztos-lavender-boot-${panel}.img"
+            rm -f "$glued"
+          done
+          (cd "$OUT_DIR" && sha256sum ztos-lavender-boot-*.img > SHA256SUMS-boot.txt)
+          ls -lh "$OUT_DIR"
+
       - name: Determine release tag
         id: vars
         run: |
-          VER="$(cat ztos-src/VERSION | tr -d '[:space:]')"
+          if [ -f ztos-src/VERSION ]; then
+            VER="$(cat ztos-src/VERSION | tr -d '[:space:]')"
+          else
+            VER="0.2.3-BETA-1.3"
+          fi
           if [ -n "${{ github.event.inputs.tag_name }}" ]; then
             TAG="${{ github.event.inputs.tag_name }}"
           else

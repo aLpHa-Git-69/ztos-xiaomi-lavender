@@ -157,6 +157,7 @@ fi
 CHROOT_EOF
 
 cleanup
+set -euo pipefail
 trap - EXIT
 
 echo "=== [5/7] Building sparse ext4 rootfs image (LABEL=pmOS_root) ==="
@@ -200,7 +201,7 @@ build_bootimg() {
     fi
 
     cat "$VMLINUZ" "$dtb" > "$glued"
-    mkbootimg \
+    python3 "$REPO_DIR/scripts/mkbootimg_v0.py" \
         --kernel "$glued" \
         --ramdisk "$initramfs" \
         --base 0x00000000 \
