@@ -22,6 +22,7 @@ cleanup() {
         umount -l "$ROOT/sys" 2>/dev/null || true
         umount -l "$ROOT/proc" 2>/dev/null || true
         umount -lR "$ROOT/dev" 2>/dev/null || true
+        umount -l "$ROOT" 2>/dev/null || true
     fi
 }
 trap cleanup EXIT
@@ -97,6 +98,7 @@ for repo in qrtr rmtfs tqftpserv pd-mapper; do
 done
 
 echo "=== [4/7] Configuring rootfs & building Qualcomm daemons inside native ARM64 chroot ==="
+mount --bind "$ROOT" "$ROOT"
 mount --rbind /dev "$ROOT/dev"
 mount --make-rslave "$ROOT/dev"
 mount -t proc proc "$ROOT/proc"
