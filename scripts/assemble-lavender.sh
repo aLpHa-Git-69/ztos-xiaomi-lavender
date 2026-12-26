@@ -87,7 +87,9 @@ install -Dm644 "$DEV_DIR/vendor/ztos/manifest.toml" "$ROOT/vendor/ztos/manifest.
 cp -a --no-preserve=ownership "$DEV_DIR/overlay/." "$ROOT/"
 chmod 755 "$ROOT/usr/local/sbin/zboot-usb-gadget"
 chmod 755 "$ROOT/usr/local/sbin/lavender-bt-mac"
+chmod 755 "$ROOT/usr/local/sbin/lavender-bt-agent"
 chmod 755 "$ROOT/etc/profile.d/sdm660-adreno-quirks.sh"
+install -Dm755 "$REPO_DIR/scripts/patch-ztmetro-lavender.py" "$ROOT/tmp/patch-ztmetro-lavender.py"
 # Note: postmarketOS initramfs already resizes pmOS_root to fill userdata on first boot,
 # so we do not arm /etc/zboot-firstboot (which tries to shrink by 1 MiB).
 
@@ -118,8 +120,8 @@ chroot "$ROOT" /usr/bin/env -i \
     /bin/bash -eu <<'CHROOT_EOF'
 echo "ztos-lavender" > /etc/hostname
 
-echo "--- Installing BlueZ and build tools (meson, ninja) ---"
-pacman --disable-sandbox --noconfirm -Sy --needed bluez bluez-utils meson ninja
+echo "--- Installing BlueZ, python-dbus, and build tools (meson, ninja) ---"
+pacman --disable-sandbox --noconfirm -Sy --needed bluez bluez-utils python-dbus meson ninja
 
 echo "--- Building & installing linux-msm qrtr ---"
 cd /tmp/qcom-src/qrtr
@@ -152,6 +154,15 @@ cd /tmp/qcom-src/diag
 make -j"$(nproc)" diag-router
 install -Dm755 diag-router /usr/bin/diag-router
 ldconfig
+
+echo "--- Patching and rebuilding ztmetro/ztsettings for xiaomi-lavender ---"
+if [ -d /usr/src/ztmetro ] && [ -f /tmp/patch-ztmetro-lavender.py ]; then
+    python3 /tmp/patch-ztmetro-lavender.py /usr/src/ztmetro
+    make -C /usr/src/ztmetro -j"$(nproc)" ztmetro settings/ztsettings
+    install -Dm755 /usr/src/ztmetro/ztmetro /usr/local/bin/ztmetro
+    install -Dm755 /usr/src/ztmetro/settings/ztsettings /usr/local/bin/ztsettings
+    rm -f /tmp/patch-ztmetro-lavender.py
+fi
 
 rm -rf /tmp/qcom-src
 pacman --disable-sandbox --noconfirm -Scc >/dev/null 2>&1 || true
@@ -199,11 +210,13 @@ fi
 depmod -a "$KVER"
 
 for u in greetd NetworkManager systemd-networkd sshd bluetooth \
-         rmtfs tqftpserv pd-mapper diag-router lavender-bt-mac \
+         rmtfs tqftpserv pd-mapper diag-router lavender-bt-mac lavender-bt-agent \
          zboot-usb-gadget zrnperfd ztos-iald \
          msm-firmware-loader msm-firmware-loader-unpack serial-getty@ttyGS0; do
     systemctl enable "$u" >/dev/null 2>&1 || echo "note: could not enable $u"
 done
+systemctl mask ztoscorenetworking-modem.service >/dev/null 2>&1 || true
+systemctl disable ztos-update-check.timer ztos-update-check.service >/dev/null 2>&1 || true
 systemctl enable ModemManager >/dev/null 2>&1 || true
 
 # Verify ztOSIAL manifest contract

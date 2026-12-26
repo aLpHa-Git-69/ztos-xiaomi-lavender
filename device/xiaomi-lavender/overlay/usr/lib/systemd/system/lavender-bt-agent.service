@@ -1,0 +1,12 @@
+[Unit]
+Description=BlueZ pairing agent for Xiaomi Redmi Note 7 (lavender)
+After=bluetooth.service lavender-bt-mac.service
+Requires=bluetooth.service
+
+[Service]
+ExecStart=/usr/local/sbin/lavender-bt-agent
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

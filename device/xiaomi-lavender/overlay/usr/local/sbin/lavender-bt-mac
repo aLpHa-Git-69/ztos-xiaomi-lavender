@@ -13,3 +13,6 @@ if btmgmt --index 0 config 2>/dev/null | grep -q "missing options:.*public-addre
 	mac=$(printf "02:%s:%s:%s:%s:%s" "${h:0:2}" "${h:2:2}" "${h:4:2}" "${h:6:2}" "${h:8:2}")
 	btmgmt --index 0 public-addr "$mac" || true
 fi
+btmgmt --index 0 power on >/dev/null 2>&1 || true
+btmgmt --index 0 pairable on >/dev/null 2>&1 || true
+btmgmt --index 0 bondable on >/dev/null 2>&1 || true

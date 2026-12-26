@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Minimal BlueZ Agent1 service for xiaomi-lavender:
+Registers as default DisplayYesNo agent and auto-accepts SSP pairing/service
+authorization so both headsets and Android/iOS phones can pair and connect."""
+import time
+import dbus
+import dbus.mainloop.glib
+import dbus.service
+from gi.repository import GLib
+
+AGENT_PATH = "/org/ztos/bt_agent"
+AGENT_IFACE = "org.bluez.Agent1"
+
+
+class AutoAgent(dbus.service.Object):
+    @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
+    def Release(self):
+        pass
+
+    @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
+    def AuthorizeService(self, device, uuid):
+        return
+
+    @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="s")
+    def RequestPinCode(self, device):
+        return "0000"
+
+    @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="u")
+    def RequestPasskey(self, device):
+        return dbus.UInt32(0)
+
+    @dbus.service.method(AGENT_IFACE, in_signature="ouq", out_signature="")
+    def DisplayPasskey(self, device, passkey, entered):
+        pass
+
+    @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
+    def DisplayPinCode(self, device, pincode):
+        pass
+
+    @dbus.service.method(AGENT_IFACE, in_signature="ou", out_signature="")
+    def RequestConfirmation(self, device, passkey):
+        # Auto-confirm SSP passkey so phone-to-phone pairing completes smoothly
+        return
+
+    @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="")
+    def RequestAuthorization(self, device):
+        return
+
+    @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
+    def Cancel(self):
+        pass
+
+
+def main():
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SystemBus()
+    AutoAgent(bus, AGENT_PATH)
+
+    for _ in range(30):
+        try:
+            obj = bus.get_object("org.bluez", "/org/bluez")
+            mgr = dbus.Interface(obj, "org.bluez.AgentManager1")
+            mgr.RegisterAgent(AGENT_PATH, "DisplayYesNo")
+            mgr.RequestDefaultAgent(AGENT_PATH)
+            break
+        except dbus.DBusException:
+            time.sleep(1)
+
+    GLib.MainLoop().run()
+
+
+if __name__ == "__main__":
+    main()
