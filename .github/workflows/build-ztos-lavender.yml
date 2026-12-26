@@ -167,7 +167,7 @@ jobs:
 
           echo "=== Generating BOE panel initramfs ==="
           "$PMB" -c "$PMB_WORK/pmbootstrap.cfg" --work "$PMB_WORK" --aports "$PMAPORTS" -y \
-            chroot -r -- sh -c "apk del --force-broken-world device-xiaomi-lavender-kernel-tianma && apk add device-xiaomi-lavender-kernel-boe && mkinitfs"
+            chroot -r -- sh -c "apk add '!device-xiaomi-lavender-kernel-tianma' device-xiaomi-lavender-kernel-boe && mkinitfs"
           sudo cp -a "$CHROOT/boot/initramfs" "$PMOS_OUT/initramfs-boe"
 
           echo "=== Cleaning pmbootstrap work dir to free disk space ==="

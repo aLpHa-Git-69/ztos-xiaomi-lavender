@@ -24,7 +24,8 @@
 ### Phase 2 — Device Layer & GitHub Actions Pipeline (In Progress)
 - Created `device/xiaomi-lavender/` overlay, ztOSIAL manifest, assembly script (`scripts/assemble-lavender.sh`), and native ARM64 workflow (`.github/workflows/build-ztos-lavender.yml`).
 - **CI Run #1 (`51948373225`)**: Built the full ztOS aarch64 GSI natively in 2.7 min, failed only at `bsdtar` packing because leftover `/etc/pacman.d/gnupg/S.gpg-agent*` Unix domain sockets emitted a pax warning without a trailing newline right before `STAGE-OK`. Fixed by stripping stale Unix sockets before `bsdtar`.
-- **CI Run #2 (`51948966449`)**: Native ARM64 ztOS GSI build succeeded cleanly! `pmbootstrap 3.13.1` rejected the redirected `gitlab.postmarketos.org` remote URL and expected `https://gitlab.nura.eco/nura/pmaports.git`. Updated clone URLs and triggered CI Run #3.
+- **CI Run #2 (`51948966449`)**: Native ARM64 ztOS GSI build succeeded cleanly! `pmbootstrap 3.13.1` rejected the redirected `gitlab.postmarketos.org` remote URL and expected `https://gitlab.nura.eco/nura/pmaports.git`. Updated clone URLs.
+- **CI Run #3 (`51949596220`)**: GSI + `pmbootstrap install --no-image` (SDM660 7.2.15 kernel, firmware, NT36672A initramfs) succeeded in 28s! Bonus BOE initramfs step failed because `apk del` purged `deviceinfo` before `apk add` ran. Switched to atomic `apk add '!device-xiaomi-lavender-kernel-tianma' device-xiaomi-lavender-kernel-boe && mkinitfs` and triggered CI Run #4.
 
 ### Phase 3 — Flashing & First Boot (Pending)
 - Pending build completion and connecting `lavender` over USB.
