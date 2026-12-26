@@ -251,28 +251,50 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.vars.outputs.tag }}
-          name: "ztOS ${{ steps.vars.outputs.version }} for Xiaomi Redmi Note 7 (lavender)"
-          body: |
-            ## ztOS ${{ steps.vars.outputs.version }} — Xiaomi Redmi Note 7 (`xiaomi-lavender`)
-
-            Built natively on ARM64 from [Zerone-Laboratories/ztOS](https://github.com/Zerone-Laboratories/ztOS) GSI + postmarketOS mainline `linux-postmarketos-qcom-sdm660` (`7.2.15`).
-
-            ### Default Credentials
-            - **Username**: `zerone`
-            - **Password**: `toor` (sudo enabled)
-            - **USB SSH**: `ssh zerone@172.16.42.1` (USB NCM + ACM serial `ttyGS0`)
-
-            ### Assets
-            - `ztos-lavender-rootfs.img.zst` — Sparse ext4 rootfs (`LABEL=pmOS_root`, flash to `userdata`; auto-expands on first boot)
-            - `ztos-lavender-boot-tianma.img` — Boot image for Tianma NT36672A panel
-            - `ztos-lavender-boot-shenchao.img` — Boot image for Shenchao NT36672A panel
-            - `ztos-lavender-boot-boe.img` — Boot image for BOE TD4320 panel
-            - `vbmeta-disabled.img` — AVB2 disabled vbmeta
-            - `flash.sh`, `build.json`, `SHA256SUMS.txt`
-          files: release-assets/*
+      - name: Publish GitHub Release (with retry)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.vars.outputs.tag }}
+          VER: ${{ steps.vars.outputs.version }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          ## ztOS $VER — Xiaomi Redmi Note 7 (\`xiaomi-lavender\`)
+
+          Built natively on ARM64 from [Zerone-Laboratories/ztOS](https://github.com/Zerone-Laboratories/ztOS) GSI + postmarketOS mainline \`linux-postmarketos-qcom-sdm660\` (\`7.2.15\`).
+
+          ### Default Credentials
+          - **Username**: \`zerone\`
+          - **Password**: \`toor\` (sudo enabled)
+          - **USB SSH**: \`ssh zerone@172.16.42.1\` or \`ssh -6 zerone@fe80::5a:42ff:fe00:1%eth0\` (USB NCM + ACM serial \`ttyGS0\`)
+
+          ### Assets
+          - \`ztos-lavender-rootfs.img.zst\` — Sparse ext4 rootfs (\`LABEL=pmOS_root\`, flash to \`userdata\`; auto-expands on first boot)
+          - \`ztos-lavender-boot-shenchao.img\` — Boot image for Shenchao NT36672A panel
+          - \`ztos-lavender-boot-tianma.img\` — Boot image for Tianma NT36672A panel
+          - \`ztos-lavender-boot-boe.img\` — Boot image for BOE TD4320 panel
+          - \`vbmeta-disabled.img\` — AVB2 disabled vbmeta
+          - \`flash.sh\`, \`build.json\`, \`SHA256SUMS.txt\`
+          EOF
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "ztOS $VER for Xiaomi Redmi Note 7 (lavender)" --notes-file "$NOTES_FILE"
+          else
+            gh release edit "$TAG" --title "ztOS $VER for Xiaomi Redmi Note 7 (lavender)" --notes-file "$NOTES_FILE"
+          fi
+
+          for f in release-assets/*; do
+            [ -f "$f" ] || continue
+            echo "Uploading $f ($(du -h "$f" | cut -f1))..."
+            ok=0
+            for attempt in 1 2 3 4; do
+              if gh release upload "$TAG" "$f" --clobber; then
+                ok=1
+                break
+              fi
+              echo "Upload attempt $attempt failed for $f; retrying in 15s..."
+              sleep 15
+            done
+            [ "$ok" = 1 ] || { echo "Failed to upload $f after 4 attempts" >&2; exit 1; }
+          done
