@@ -85,6 +85,16 @@ jobs:
       - name: Build ztOS aarch64 GSI natively on ARM64
         run: |
           cd ztos-src
+          # Remove stale gpg-agent Unix sockets before bsdtar packs the GSI (prevents pax socket warnings breaking STAGE-OK detection)
+          python3 -c '
+          from pathlib import Path
+          p = Path("installer/ztos_installer/build.py")
+          txt = p.read_text()
+          old = "\tbsdtar --zstd -cpf \"$GSITAR\" -C \"$R\" ."
+          new = "\tfind \"$R\" -type s -delete 2>/dev/null || true\n\tbsdtar --zstd -cpf \"$GSITAR\" -C \"$R\" ."
+          assert old in txt, "expected bsdtar line not found"
+          p.write_text(txt.replace(old, new, 1))
+          '
           sudo python3 installer/ztos build --target gsi --arch aarch64 --hostname ztos-lavender --timezone UTC
           ls -lh build/ztos/gsi/
 

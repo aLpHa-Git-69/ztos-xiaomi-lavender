@@ -23,7 +23,8 @@
 
 ### Phase 2 — Device Layer & GitHub Actions Pipeline (In Progress)
 - Created `device/xiaomi-lavender/` overlay, ztOSIAL manifest, assembly script (`scripts/assemble-lavender.sh`), and native ARM64 workflow (`.github/workflows/build-ztos-lavender.yml`).
-- Pending: run CI build and publish flashable release assets.
+- **CI Run #1 (`51948373225`)**: Built the full ztOS aarch64 GSI natively in 2.7 min, failed only at `bsdtar` packing because leftover `/etc/pacman.d/gnupg/S.gpg-agent*` Unix domain sockets emitted a pax warning without a trailing newline right before `STAGE-OK`.
+- **Fix**: Strip stale Unix sockets (`find "$R" -type s -delete`) before `bsdtar` packs the GSI tarball. Re-triggering CI Run #2.
 
 ### Phase 3 — Flashing & First Boot (Pending)
 - Pending build completion and connecting `lavender` over USB.
