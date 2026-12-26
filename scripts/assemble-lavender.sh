@@ -88,12 +88,24 @@ chmod 755 "$ROOT/usr/local/sbin/zboot-usb-gadget"
 chmod 755 "$ROOT/etc/profile.d/sdm660-adreno-quirks.sh"
 touch "$ROOT/etc/zboot-firstboot"
 
-echo "=== [4/7] Configuring rootfs inside native ARM64 chroot ==="
+echo "=== [3b/7] Fetching Qualcomm remoteproc userspace sources (qrtr, rmtfs, tqftpserv, pd-mapper) ==="
+QCOM_SRC="$WORK_DIR/qcom-src"
+rm -rf "$QCOM_SRC"
+mkdir -p "$QCOM_SRC"
+for repo in qrtr rmtfs tqftpserv pd-mapper; do
+    git clone --depth 1 "https://github.com/linux-msm/${repo}.git" "$QCOM_SRC/$repo"
+done
+
+echo "=== [4/7] Configuring rootfs & building Qualcomm daemons inside native ARM64 chroot ==="
 mount --rbind /dev "$ROOT/dev"
 mount --make-rslave "$ROOT/dev"
 mount -t proc proc "$ROOT/proc"
 mount -t sysfs sysfs "$ROOT/sys"
 mount -t tmpfs tmpfs "$ROOT/tmp"
+
+cp -a "$QCOM_SRC" "$ROOT/tmp/qcom-src"
+rm -f "$ROOT/etc/resolv.conf"
+cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
 
 chroot "$ROOT" /usr/bin/env -i \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
@@ -102,6 +114,39 @@ chroot "$ROOT" /usr/bin/env -i \
     /bin/bash -eu <<'CHROOT_EOF'
 echo "ztos-lavender" > /etc/hostname
 
+echo "--- Installing BlueZ and build tools (meson, ninja) ---"
+pacman --disable-sandbox --noconfirm -Sy --needed bluez bluez-utils meson ninja
+
+echo "--- Building & installing linux-msm qrtr ---"
+cd /tmp/qcom-src/qrtr
+meson setup build --prefix=/usr --libdir=lib --buildtype=release
+ninja -C build
+ninja -C build install
+ldconfig
+
+echo "--- Building & installing linux-msm rmtfs ---"
+cd /tmp/qcom-src/rmtfs
+touch qmi_rmtfs.c qmi_rmtfs.h 2>/dev/null || true
+make -j"$(nproc)" prefix=/usr
+make prefix=/usr install
+sed -i '/^\[Unit\]/a After=msm-firmware-loader.service qrtr-ns.service' /usr/lib/systemd/system/rmtfs.service
+
+echo "--- Building & installing linux-msm tqftpserv ---"
+cd /tmp/qcom-src/tqftpserv
+meson setup build --prefix=/usr --libdir=lib --buildtype=release
+ninja -C build
+ninja -C build install
+
+echo "--- Building & installing linux-msm pd-mapper ---"
+cd /tmp/qcom-src/pd-mapper
+touch servreg_loc.c servreg_loc.h 2>/dev/null || true
+make -j"$(nproc)" prefix=/usr
+make prefix=/usr install
+ldconfig
+
+rm -rf /tmp/qcom-src
+pacman --disable-sandbox --noconfirm -Scc >/dev/null 2>&1 || true
+
 if [ "$ZTOS_USER" != "alarm" ] && id alarm >/dev/null 2>&1; then
     userdel -r alarm >/dev/null 2>&1 || userdel alarm >/dev/null 2>&1 || true
 fi
@@ -109,6 +154,9 @@ if ! id "$ZTOS_USER" >/dev/null 2>&1; then
     useradd -m -u 1000 -G wheel,video,audio,input -s /bin/bash "$ZTOS_USER"
 fi
 printf '%s:%s\n' "$ZTOS_USER" "$ZTOS_PASS" | chpasswd
+# Set shadow last-change day to 1 (1970-01-02) so sudo/PAM never reject passwords
+# if the phone's RTC boots behind the CI build date before NTP syncs.
+chage -d 1 "$ZTOS_USER"
 passwd -l root >/dev/null 2>&1 || true
 
 install -Dm440 /dev/stdin /etc/sudoers.d/10-wheel <<'SUDO'
@@ -141,8 +189,10 @@ fi
 
 depmod -a "$KVER"
 
-for u in greetd NetworkManager systemd-networkd sshd zboot-usb-gadget zboot-firstboot \
-         zrnperfd ztos-iald msm-firmware-loader msm-firmware-loader-unpack serial-getty@ttyGS0; do
+for u in greetd NetworkManager systemd-networkd sshd bluetooth \
+         qrtr-ns rmtfs tqftpserv pd-mapper \
+         zboot-usb-gadget zboot-firstboot zrnperfd ztos-iald \
+         msm-firmware-loader msm-firmware-loader-unpack serial-getty@ttyGS0; do
     systemctl enable "$u" >/dev/null 2>&1 || echo "note: could not enable $u"
 done
 systemctl enable ModemManager >/dev/null 2>&1 || true
@@ -156,11 +206,14 @@ else
 fi
 CHROOT_EOF
 
+rm -f "$ROOT/etc/resolv.conf"
+ln -sf /run/systemd/resolve/stub-resolv.conf "$ROOT/etc/resolv.conf"
+
 cleanup
 set -euo pipefail
 trap - EXIT
 
-echo "=== [5/7] Building sparse ext4 rootfs image (LABEL=pmOS_root) ==="
+echo "=== [5/7] Building clean sparse ext4 rootfs image (LABEL=pmOS_root) ==="
 USED_BYTES="$(du -sb "$ROOT" | awk '{print $1}')"
 SIZE_MB="$(( USED_BYTES / 1048576 * 13 / 10 + 512 ))"
 echo "Rootfs directory size: $((USED_BYTES / 1048576)) MiB -> creating ${SIZE_MB} MiB ext4 image"
@@ -169,8 +222,12 @@ MKE2FS="/usr/sbin/mke2fs"
 [ -x "$MKE2FS" ] || MKE2FS="/sbin/mke2fs"
 [ -x "$MKE2FS" ] || MKE2FS="mke2fs"
 
-"$MKE2FS" -q -t ext4 -L pmOS_root -d "$ROOT" -E root_owner=0:0 "$WORK_DIR/rootfs.raw.img" "${SIZE_MB}M"
+"$MKE2FS" -q -t ext4 -L pmOS_root -m 1 -O ^orphan_file -d "$ROOT" -E root_owner=0:0 "$WORK_DIR/rootfs.raw.img" "${SIZE_MB}M"
 rm -rf "$ROOT"
+
+echo "Checking & fixing ext4 metadata so first-boot online resize2fs succeeds cleanly..."
+e2fsck -fy "$WORK_DIR/rootfs.raw.img" || true
+e2fsck -fn "$WORK_DIR/rootfs.raw.img"
 
 echo "Converting ext4 image to Android sparse format..."
 img2simg "$WORK_DIR/rootfs.raw.img" "$WORK_DIR/rootfs.sparse.img"
@@ -227,8 +284,8 @@ import struct, sys
 buf = bytearray(4096)
 buf[0:4] = b"AVB0"
 struct.pack_into(">II", buf, 4, 1, 0)       # avb version 1.0
-struct.pack_into(">I", buf, 120, 3)         # HASHTREE_DISABLED | VERIFICATION_DISABLED
-tag = b"avbtool 1.2.0"
+struct.pack_into(">I", buf, 120, 2)         # VERIFICATION_DISABLED
+tag = b"avbtool 1.1.0"
 buf[128:128+len(tag)] = tag
 with open(sys.argv[1], "wb") as f:
     f.write(buf)
@@ -237,20 +294,21 @@ PY
 cat > "$OUT_DIR/flash.sh" <<'FLASH_EOF'
 #!/bin/sh
 # Flash ztOS to Xiaomi Redmi Note 7 (xiaomi-lavender) via fastboot.
-# Usage: ./flash.sh [tianma|shenchao|boe]
+# Usage: ./flash.sh [shenchao|tianma|boe]
 set -eu
 cd "$(dirname "$0")"
-PANEL="${1:-tianma}"
+PANEL="${1:-shenchao}"
 BOOT_IMG="ztos-lavender-boot-${PANEL}.img"
-[ -f "$BOOT_IMG" ] || { echo "Missing $BOOT_IMG (valid panels: tianma, shenchao, boe)" >&2; exit 1; }
+[ -f "$BOOT_IMG" ] || { echo "Missing $BOOT_IMG (valid panels: shenchao, tianma, boe)" >&2; exit 1; }
 
 if [ ! -f rootfs.img ]; then
     echo "Decompressing ztos-lavender-rootfs.img.zst -> rootfs.img ..."
     zstd -d ztos-lavender-rootfs.img.zst -o rootfs.img
 fi
 
-echo "Flashing vbmeta (disabled), boot ($PANEL), and userdata..."
-fastboot flash --disable-verity --disable-verification vbmeta vbmeta-disabled.img
+echo "Erasing dtbo and flashing vbmeta (disabled), boot ($PANEL), and userdata..."
+fastboot erase dtbo
+fastboot flash vbmeta vbmeta-disabled.img
 fastboot flash boot "$BOOT_IMG"
 fastboot flash userdata rootfs.img
 fastboot reboot
@@ -266,7 +324,7 @@ cat > "$OUT_DIR/build.json" <<JSON_EOF
   "gsi": "$(basename "$GSI_TAR")",
   "built_utc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "user": "$ZTOS_USER",
-  "panels": ["tianma", "shenchao", "boe"]
+  "panels": ["shenchao", "tianma", "boe"]
 }
 JSON_EOF
 

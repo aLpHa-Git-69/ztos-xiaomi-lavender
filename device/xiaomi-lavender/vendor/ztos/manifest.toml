@@ -5,7 +5,7 @@
 codename = "xiaomi-lavender"
 name = "Xiaomi Redmi Note 7"
 form_factor = "phone"
-scale = 2.5
+scale = 3.0
 
 [gsi]
 min = "0.2.3"
@@ -17,15 +17,20 @@ version = 1
 [ial.Power1]
 backend = "generic"
 version = 1
+battery = "/sys/class/power_supply/qcom-battery"
+charger = "/sys/class/power_supply/pm660-charger"
+current_sign = -1
+current_node = "/sys/class/power_supply/qcom-battery/current_now"
 
 [ial.Perf1]
 backend = "generic"
 version = 1
+gpu_devfreq = "/sys/class/devfreq/5000000.gpu"
 
 [ial.Display1]
 backend = "generic"
 version = 1
-node = "auto"
+node = "/sys/class/backlight/backlight"
 curve = "linear"
 
 [ial.Sleep1]
@@ -40,7 +45,7 @@ version = 1
 [ial.Haptics1]
 backend = "generic"
 version = 1
-device = "auto"
+device = "spmi_haptics"
 
 [ial.Lights1]
 backend = "generic"

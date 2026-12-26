@@ -27,5 +27,24 @@
 - **CI Run #2 (`51948966449`)**: Native ARM64 ztOS GSI build succeeded cleanly! `pmbootstrap 3.13.1` rejected the redirected `gitlab.postmarketos.org` remote URL and expected `https://gitlab.nura.eco/nura/pmaports.git`. Updated clone URLs.
 - **CI Run #3 (`51949596220`)**: GSI + `pmbootstrap install --no-image` (SDM660 7.2.15 kernel, firmware, NT36672A initramfs) succeeded in 28s! Bonus BOE initramfs step failed because `apk del` purged `deviceinfo` before `apk add` ran. Switched to atomic `apk add '!device-xiaomi-lavender-kernel-tianma' device-xiaomi-lavender-kernel-boe && mkinitfs` and triggered CI Run #4.
 
-### Phase 3 — Flashing & First Boot (Pending)
-- Pending build completion and connecting `lavender` over USB.
+- **CI Run #4 (`51950471157`)**: Succeeded in **10m44s**! Built the full `ztos-lavender-rootfs.img.zst` (1.43 GiB sparse ext4, `7.2.15-sdm660`, `ztos-ial check` = `ok`) and published `v0.2.3-lavender-1`. Caught Ubuntu 24.04 `mkbootimg` missing `gki` module (`ModuleNotFoundError`).
+- **CI Run #5 (`51951895612`, `boot_only=true`)**: Added zero-dependency `scripts/mkbootimg_v0.py` and succeeded in **1m57s**, publishing `ztos-lavender-boot-{tianma,shenchao,boe}.img` + `SHA256SUMS-boot.txt` to `v0.2.3-lavender-1`.
+
+### Phase 3 — First Boot & Live Diagnostics (`v0.2.3-lavender-1`)
+- **Flashing fix**: Lavender's ABL requires `fastboot erase dtbo` and `vbmeta` with `VERIFICATION_DISABLED` (`flags=2`); `fastboot boot` is unsupported on lavender ABL (`Load Error`), whereas `fastboot flash boot` + `fastboot reboot` boots cleanly!
+- **Boot #1 Result**: **Booted to ztMETRO on Adreno 512 (`FD512`, OpenGL ES 3.1 Mesa 26.3.3, 1080×2340 @ 60Hz)!**
+  - Confirmed physical panel from `/proc/cmdline`: **`shenchao`** (`qcom,mdss_dsi_nt36672a_shenchao_fhdplus_video`).
+  - Live over USB NCM SSH (`fe80::5a:42ff:fe00:1%eth0`).
+  - Hardware probed: GPU (`FD512`), touchscreen (`nt36672a-ts`), keys, haptics (`spmi_haptics`), backlight (`pm660l`), battery (`qcom-battery`), charger (`pm660-charger`), Bluetooth (`hci0` QCA firmware loaded), ADSP/CDSP, Venus video codecs, IIO sensors (`qcom-smgr-{accel,gyro,mag,prox}`), audio card (`Xiaomi Redmi Note 7` earpiece/3.5mm/mic).
+- **Issues identified in Boot #1 & fixed for `v0.2.3-lavender-2`**:
+  1. `Display1` / `Haptics1` / `Power1` manifest bindings (`node = "/sys/class/backlight/backlight"`, `device = "spmi_haptics"`, `current_sign = -1`).
+  2. Wi-Fi (`wlan0`) offline -> compile & enable `linux-msm` `qrtr`, `rmtfs`, `tqftpserv`, `pd-mapper`.
+  3. Bluetooth daemon missing -> install & enable `bluez` + `bluez-utils`.
+  4. `sudo` rejected `toor` due to RTC behind CI build date (`password changed in future`) -> `chage -d 1 zerone`.
+  5. `zboot-firstboot` `resize2fs` failed (`clean with errors` ext4 bitmap checksum) -> `-O ^orphan_file` + `e2fsck -fy` before `img2simg`.
+  6. `zboot-usb-gadget` hardcoded `usb0` -> match MAC `02:5a:42:00:00:01` across `usb*` and mark `usb*` unmanaged in NetworkManager.
+  7. Default `flash.sh` panel switched to `shenchao` + `fastboot erase dtbo`.
+- **Known Upstream Mainline Limits (`linux-postmarketos-qcom-sdm660`)**: Camera, cellular/calls/SMS/GPS, bottom loudspeaker amp (3.5mm headphones + earpiece + mic supported), Waydroid binder (ATL supported).
+
+### Phase 4 — `v0.2.3-lavender-2` Build & Verification (In Progress)
+- Triggering CI Run #6 (`v0.2.3-lavender-2`) with all fixes baked in.

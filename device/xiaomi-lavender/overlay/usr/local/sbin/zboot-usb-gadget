@@ -51,5 +51,12 @@ if [ "$cur" != "$udc" ]; then
 	echo "$udc" > "$g/UDC"
 fi
 
-ip link set usb0 up 2>/dev/null || true
-ip addr replace 172.16.42.1/24 dev usb0 2>/dev/null || true
+# Bring up whichever usb* interface matches our gadget MAC (initramfs may leave usb0)
+for iface in /sys/class/net/usb*; do
+	[ -d "$iface" ] || continue
+	if [ "$(cat "$iface/address" 2>/dev/null || true)" = "02:5a:42:00:00:01" ]; then
+		name=$(basename "$iface")
+		ip link set "$name" up 2>/dev/null || true
+		ip addr replace 172.16.42.1/24 dev "$name" 2>/dev/null || true
+	fi
+done
