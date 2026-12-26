@@ -1,0 +1,12 @@
+[Unit]
+Description=Qualcomm DIAG router (prevents SDM660 modem diag task starvation)
+After=msm-firmware-loader.service rmtfs.service
+Before=NetworkManager.service
+
+[Service]
+ExecStart=/usr/bin/diag-router
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

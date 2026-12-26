@@ -86,14 +86,16 @@ install -Dm644 "$DEV_DIR/vendor/ztos/manifest.toml" "$ROOT/vendor/ztos/manifest.
 
 cp -a --no-preserve=ownership "$DEV_DIR/overlay/." "$ROOT/"
 chmod 755 "$ROOT/usr/local/sbin/zboot-usb-gadget"
+chmod 755 "$ROOT/usr/local/sbin/lavender-bt-mac"
 chmod 755 "$ROOT/etc/profile.d/sdm660-adreno-quirks.sh"
-touch "$ROOT/etc/zboot-firstboot"
+# Note: postmarketOS initramfs already resizes pmOS_root to fill userdata on first boot,
+# so we do not arm /etc/zboot-firstboot (which tries to shrink by 1 MiB).
 
-echo "=== [3b/7] Fetching Qualcomm remoteproc userspace sources (qrtr, rmtfs, tqftpserv, pd-mapper) ==="
+echo "=== [3b/7] Fetching Qualcomm remoteproc userspace sources (qrtr, rmtfs, tqftpserv, pd-mapper, diag) ==="
 QCOM_SRC="$WORK_DIR/qcom-src"
 rm -rf "$QCOM_SRC"
 mkdir -p "$QCOM_SRC"
-for repo in qrtr rmtfs tqftpserv pd-mapper; do
+for repo in qrtr rmtfs tqftpserv pd-mapper diag; do
     git clone --depth 1 "https://github.com/linux-msm/${repo}.git" "$QCOM_SRC/$repo"
 done
 
@@ -144,6 +146,11 @@ cd /tmp/qcom-src/pd-mapper
 touch servreg_loc.c servreg_loc.h 2>/dev/null || true
 make -j"$(nproc)" prefix=/usr
 make prefix=/usr install
+
+echo "--- Building & installing linux-msm diag-router ---"
+cd /tmp/qcom-src/diag
+make -j"$(nproc)" diag-router
+install -Dm755 diag-router /usr/bin/diag-router
 ldconfig
 
 rm -rf /tmp/qcom-src
@@ -192,8 +199,8 @@ fi
 depmod -a "$KVER"
 
 for u in greetd NetworkManager systemd-networkd sshd bluetooth \
-         qrtr-ns rmtfs tqftpserv pd-mapper \
-         zboot-usb-gadget zboot-firstboot zrnperfd ztos-iald \
+         rmtfs tqftpserv pd-mapper diag-router lavender-bt-mac \
+         zboot-usb-gadget zrnperfd ztos-iald \
          msm-firmware-loader msm-firmware-loader-unpack serial-getty@ttyGS0; do
     systemctl enable "$u" >/dev/null 2>&1 || echo "note: could not enable $u"
 done

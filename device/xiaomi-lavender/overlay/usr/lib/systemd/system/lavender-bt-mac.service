@@ -1,0 +1,12 @@
+[Unit]
+Description=Assign persistent Bluetooth public BD_ADDR for WCN3990 (lavender)
+After=msm-firmware-loader.service bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lavender-bt-mac
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

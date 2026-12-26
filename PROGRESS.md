@@ -46,5 +46,15 @@
   7. Default `flash.sh` panel switched to `shenchao` + `fastboot erase dtbo`.
 - **Known Upstream Mainline Limits (`linux-postmarketos-qcom-sdm660`)**: Camera, cellular/calls/SMS/GPS, bottom loudspeaker amp (3.5mm headphones + earpiece + mic supported), Waydroid binder (ATL supported).
 
-### Phase 4 — `v0.2.3-lavender-2` Build & Verification (In Progress)
-- Triggering CI Run #6 (`v0.2.3-lavender-2`) with all fixes baked in.
+### Phase 4 — `v0.2.3-lavender-2` Live Verification & Hotfixes (Complete)
+- **CI Run #8 (`51961560309`)**: Succeeded cleanly and published `v0.2.3-lavender-2` (with 4× retry `gh release upload`).
+- **Flashed (`shenchao` DTB + `rootfs.img`) & Booted cleanly**:
+  - Storage: `/dev/mmcblk1p66` expanded cleanly to **22 GiB** (17 GiB free).
+  - `sudo`: fixed (`chage -d 1 zerone` resolved PAM future-password rejection).
+  - Brightness (`Display1`): `/sys/class/backlight/backlight` (`MaxLevel = 4095`).
+  - Haptics (`Haptics1`): `/dev/input/event4` (`spmi_haptics`).
+  - Wi-Fi (`wlan0`): came up via `rmtfs` + `tqftpserv` + `pd-mapper`!
+- **Two live issues diagnosed via `dmesg` & fixed**:
+  1. **Wi-Fi dying after ~20 min**: `4080000.remoteproc: fatal error received: dog_hb.c:266:Task starvation: diag` -> compiled & enabled `linux-msm/diag` (`diag-router.service`) to drain modem diag channels + disabled NM Wi-Fi powersave (`wifi.powersave=2`) & scan MAC randomization (`wifi.scan-rand-mac-address=no`).
+  2. **Bluetooth `No default controller available`**: WCN3990 `hci0` boots without a public BD_ADDR -> added `lavender-bt-mac.service` (`btmgmt --index 0 public-addr <deterministic-mac>`), verified live (`Powered: yes`).
+  3. **`zboot-firstboot` harmless error**: postmarketOS initramfs already resizes `pmOS_root` to 100% of `userdata`, so `/etc/zboot-firstboot` is no longer armed.

@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+	if [ -d /sys/class/bluetooth/hci0 ]; then
+		break
+	fi
+	sleep 1
+done
+[ -d /sys/class/bluetooth/hci0 ] || exit 0
+if btmgmt --index 0 config 2>/dev/null | grep -q "missing options:.*public-address"; then
+	# Deterministic locally-administered BD_ADDR derived from machine-id
+	h=$(sha256sum /etc/machine-id 2>/dev/null | cut -c1-10 || echo "5a4200b701")
+	mac=$(printf "02:%s:%s:%s:%s:%s" "${h:0:2}" "${h:2:2}" "${h:4:2}" "${h:6:2}" "${h:8:2}")
+	btmgmt --index 0 public-addr "$mac" || true
+fi
