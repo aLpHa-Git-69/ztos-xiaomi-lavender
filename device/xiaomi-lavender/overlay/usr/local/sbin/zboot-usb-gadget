@@ -1,0 +1,55 @@
+#!/bin/sh
+# Composite USB gadget for Xiaomi Redmi Note 7 (lavender):
+# NCM network (phone 172.16.42.1, host 172.16.42.2) + ACM serial (ttyGS0).
+set -eu
+
+modprobe libcomposite 2>/dev/null || true
+if ! mountpoint -q /sys/kernel/config 2>/dev/null; then
+	mount -t configfs none /sys/kernel/config 2>/dev/null || true
+fi
+
+g=/sys/kernel/config/usb_gadget/zboot
+
+# Wait briefly for DWC3 UDC (a800000.dwc3) to register
+udc=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	udc=$(ls /sys/class/udc 2>/dev/null | head -n1 || true)
+	[ -n "$udc" ] && break
+	sleep 0.5
+done
+[ -n "$udc" ] || { echo "zboot-usb-gadget: no UDC found" >&2; exit 1; }
+
+# Unbind any leftover gadget left behind by initramfs (e.g. pmOS g1)
+for other in /sys/kernel/config/usb_gadget/*; do
+	[ -d "$other" ] || continue
+	[ "$other" = "$g" ] && continue
+	if [ -f "$other/UDC" ]; then
+		cur=$(cat "$other/UDC" 2>/dev/null || true)
+		if [ -n "$cur" ]; then
+			echo "" > "$other/UDC" 2>/dev/null || true
+		fi
+	fi
+done
+
+if [ ! -d "$g" ]; then
+	mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409" \
+		"$g/functions/ncm.usb0" "$g/functions/acm.GS0"
+	echo 0x1d6b > "$g/idVendor"
+	echo 0x0104 > "$g/idProduct"
+	echo "Xiaomi" > "$g/strings/0x409/manufacturer"
+	echo "Redmi Note 7 ztOS" > "$g/strings/0x409/product"
+	echo "lavender" > "$g/strings/0x409/serialnumber"
+	echo "ncm+acm" > "$g/configs/c.1/strings/0x409/configuration"
+	echo 02:5a:42:00:00:01 > "$g/functions/ncm.usb0/dev_addr"
+	echo 02:5a:42:00:00:02 > "$g/functions/ncm.usb0/host_addr"
+	ln -sf "$g/functions/ncm.usb0" "$g/configs/c.1/"
+	ln -sf "$g/functions/acm.GS0" "$g/configs/c.1/"
+fi
+
+cur=$(cat "$g/UDC" 2>/dev/null || true)
+if [ "$cur" != "$udc" ]; then
+	echo "$udc" > "$g/UDC"
+fi
+
+ip link set usb0 up 2>/dev/null || true
+ip addr replace 172.16.42.1/24 dev usb0 2>/dev/null || true

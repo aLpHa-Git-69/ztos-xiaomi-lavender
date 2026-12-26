@@ -1,0 +1,47 @@
+[device]
+codename = "xiaomi-lavender"
+name = "Xiaomi Redmi Note 7"
+arch = "aarch64"
+status = "untested"
+origin = "pmos"
+
+[source.pmos]
+device_pkg = "device-xiaomi-lavender"
+kernel_pkg = "linux-postmarketos-qcom-sdm660"
+firmware_pkgs = ["firmware-xiaomi-lavender", "firmware-qcom-adreno-a530"]
+category = "testing"
+
+[kernel]
+mainline = true
+version = "7.2.15"
+soc = "sdm660"
+gpu_driver = "freedreno"
+
+[boot]
+flash_method = "fastboot"
+bootimg_header_version = 0
+kernel_offset = "0x00008000"
+ramdisk_offset = "0x01000000"
+tags_offset = "0x00000100"
+base = "0x00000000"
+second_offset = "0x00f00000"
+pagesize = 4096
+dtb = "qcom/sdm660-xiaomi-lavender-tianma"
+cmdline = "msm.prefer_mdp5=false"
+append_dtb = true
+qcdt = false
+sparse = true
+rootfs_target = "userdata"
+usb_gadget_udc = "a800000.dwc3"
+
+[userspace]
+daemons = ["msm-firmware-loader", "zboot-usb-gadget", "zboot-firstboot"]
+
+[ztmetro]
+scale = 2.5
+vibrator = "auto"
+rotation = 0
+
+[android]
+binder = "none"
+gralloc = "gbm"

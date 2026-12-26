@@ -1,0 +1,59 @@
+# ztOSIAL manifest: Xiaomi Redmi Note 7 (xiaomi-lavender), Qualcomm SDM660.
+# Generic ztOSIAL backends served by the GSI's ztos-iald.
+
+[device]
+codename = "xiaomi-lavender"
+name = "Xiaomi Redmi Note 7"
+form_factor = "phone"
+scale = 2.5
+
+[gsi]
+min = "0.2.3"
+
+[ial.Device1]
+backend = "generic"
+version = 1
+
+[ial.Power1]
+backend = "generic"
+version = 1
+
+[ial.Perf1]
+backend = "generic"
+version = 1
+
+[ial.Display1]
+backend = "generic"
+version = 1
+node = "auto"
+curve = "linear"
+
+[ial.Sleep1]
+backend = "generic"
+version = 1
+method = "s2idle"
+
+[ial.Sensors1]
+backend = "generic"
+version = 1
+
+[ial.Haptics1]
+backend = "generic"
+version = 1
+device = "auto"
+
+[ial.Lights1]
+backend = "generic"
+version = 1
+
+[ial.Modem1]
+backend = "generic"
+version = 1
+
+[android]
+binder = "none"
+gralloc = "gbm"
+memory_budget_mb = 1024
+
+[boot]
+usb_gadget_udc = "a800000.dwc3"

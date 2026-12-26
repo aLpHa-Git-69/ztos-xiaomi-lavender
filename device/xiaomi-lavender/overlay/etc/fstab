@@ -1,0 +1,2 @@
+# Xiaomi Redmi Note 7 (xiaomi-lavender) rootfs on userdata (labeled pmOS_root)
+LABEL=pmOS_root / ext4 defaults,noatime 0 1

@@ -1,0 +1,227 @@
+name: Build ztOS for Xiaomi Redmi Note 7 (lavender)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag (e.g. v0.2.3-lavender-1). Leave empty for timestamp tag."
+        required: false
+        default: ""
+      ssh_pubkey:
+        description: "Optional SSH public key to pre-authorize for user zerone"
+        required: false
+        default: ""
+      ztos_ref:
+        description: "Zerone-Laboratories/ztOS git ref (branch or tag)"
+        required: false
+        default: "main"
+
+permissions:
+  contents: write
+
+jobs:
+  build-lavender:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - name: Checkout ztos-xiaomi-lavender
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          sudo apt-get clean
+          df -h
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            android-sdk-libsparse-utils \
+            bison \
+            build-essential \
+            cpio \
+            curl \
+            device-tree-compiler \
+            dosfstools \
+            e2fsprogs \
+            fdisk \
+            flex \
+            git \
+            kmod \
+            libarchive-tools \
+            libelf-dev \
+            libssl-dev \
+            mkbootimg \
+            mtools \
+            openssl \
+            python3 \
+            python3-pip \
+            python3-venv \
+            qt6-base-dev-tools \
+            rsync \
+            squashfs-tools \
+            uidmap \
+            util-linux \
+            xz-utils \
+            zstd
+
+      - name: Configure namespaces and mount propagation
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo mount --make-rprivate /
+          sudo usermod --add-subuids 100000-165535 runner || true
+          sudo usermod --add-subgids 100000-165535 runner || true
+
+      - name: Checkout Zerone-Laboratories/ztOS
+        uses: actions/checkout@v4
+        with:
+          repository: Zerone-Laboratories/ztOS
+          ref: ${{ github.event.inputs.ztos_ref || 'main' }}
+          path: ztos-src
+          fetch-depth: 1
+
+      - name: Build ztOS aarch64 GSI natively on ARM64
+        run: |
+          cd ztos-src
+          sudo python3 installer/ztos build --target gsi --arch aarch64 --hostname ztos-lavender --timezone UTC
+          ls -lh build/ztos/gsi/
+
+      - name: Fetch postmarketOS xiaomi-lavender kernel, firmware, and initramfs
+        run: |
+          set -euo pipefail
+          PMAPORTS="$RUNNER_TEMP/pmaports"
+          PMB_WORK="$RUNNER_TEMP/pmb-work"
+          PMOS_OUT="$RUNNER_TEMP/pmos-lavender"
+          mkdir -p "$PMB_WORK/cache_git" "$PMOS_OUT/boot/dtbs/qcom"
+
+          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmaports.git "$PMAPORTS"
+
+          python3 -m venv "$RUNNER_TEMP/pmb-venv"
+          "$RUNNER_TEMP/pmb-venv/bin/pip" install --quiet "git+https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git"
+          PMB="$RUNNER_TEMP/pmb-venv/bin/pmbootstrap"
+          WORK_VER="$("$RUNNER_TEMP/pmb-venv/bin/python" -c 'import pmb.config; print(pmb.config.work_version)')"
+          echo "$WORK_VER" > "$PMB_WORK/version"
+
+          cat > "$PMB_WORK/pmbootstrap.cfg" <<EOF
+          [pmbootstrap]
+          aports = $PMAPORTS
+          device = xiaomi-lavender
+          work = $PMB_WORK
+          ui = none
+          user = user
+          kernel = tianma
+          is_default_channel = False
+          systemd = never
+          EOF
+
+          echo "=== Building postmarketOS rootfs & NT36672A initramfs (tianma/shenchao) ==="
+          "$PMB" -c "$PMB_WORK/pmbootstrap.cfg" --work "$PMB_WORK" --aports "$PMAPORTS" -y \
+            install --no-image --password ztos
+
+          CHROOT="$PMB_WORK/chroot_rootfs_xiaomi-lavender"
+          sudo cp -a "$CHROOT/boot/vmlinuz" "$PMOS_OUT/boot/vmlinuz"
+          sudo cp -a "$CHROOT/boot/initramfs" "$PMOS_OUT/initramfs-nt36672a"
+          sudo cp -a "$CHROOT/boot/dtbs/qcom/sdm660-xiaomi-lavender-"*.dtb "$PMOS_OUT/boot/dtbs/qcom/"
+
+          if sudo test -d "$CHROOT/usr/lib/modules"; then
+            mkdir -p "$PMOS_OUT/usr/lib"
+            sudo cp -a "$CHROOT/usr/lib/modules" "$PMOS_OUT/usr/lib/modules"
+          elif sudo test -d "$CHROOT/lib/modules"; then
+            mkdir -p "$PMOS_OUT/usr/lib"
+            sudo cp -a "$CHROOT/lib/modules" "$PMOS_OUT/usr/lib/modules"
+          fi
+
+          mkdir -p "$PMOS_OUT/usr/lib/firmware"
+          for fw in "$CHROOT/usr/lib/firmware" "$CHROOT/lib/firmware"; do
+            if sudo test -d "$fw"; then
+              sudo cp -a "$fw/." "$PMOS_OUT/usr/lib/firmware/"
+            fi
+          done
+
+          if sudo test -d "$CHROOT/usr/share/alsa/ucm2"; then
+            mkdir -p "$PMOS_OUT/usr/share/alsa"
+            sudo cp -a "$CHROOT/usr/share/alsa/ucm2" "$PMOS_OUT/usr/share/alsa/ucm2"
+          fi
+
+          mkdir -p "$PMOS_OUT/usr/sbin"
+          for sc in msm-firmware-loader.sh msm-firmware-loader-unpack.sh; do
+            if sudo test -f "$CHROOT/usr/sbin/$sc"; then
+              sudo cp -a "$CHROOT/usr/sbin/$sc" "$PMOS_OUT/usr/sbin/$sc"
+            fi
+          done
+
+          cp "$PMAPORTS/device/testing/linux-postmarketos-qcom-sdm660/config-postmarketos-qcom-sdm660.aarch64" \
+            "$PMOS_OUT/kernel.config"
+
+          echo "=== Generating BOE panel initramfs ==="
+          "$PMB" -c "$PMB_WORK/pmbootstrap.cfg" --work "$PMB_WORK" --aports "$PMAPORTS" -y \
+            chroot -r -- sh -c "apk del --force-broken-world device-xiaomi-lavender-kernel-tianma && apk add device-xiaomi-lavender-kernel-boe && mkinitfs"
+          sudo cp -a "$CHROOT/boot/initramfs" "$PMOS_OUT/initramfs-boe"
+
+          echo "=== Cleaning pmbootstrap work dir to free disk space ==="
+          "$PMB" -c "$PMB_WORK/pmbootstrap.cfg" --work "$PMB_WORK" --aports "$PMAPORTS" -y shutdown || true
+          sudo rm -rf "$PMB_WORK" "$PMAPORTS"
+          ls -lh "$PMOS_OUT" "$PMOS_OUT/boot" "$PMOS_OUT/boot/dtbs/qcom"
+
+      - name: Assemble flashable xiaomi-lavender ztOS images
+        env:
+          SSH_PUBKEY: ${{ github.event.inputs.ssh_pubkey }}
+        run: |
+          set -euo pipefail
+          GSI_TAR="$(ls "$GITHUB_WORKSPACE"/ztos-src/build/ztos/gsi/ztos-gsi-*-aarch64.tar.zst | head -n1)"
+          echo "Using GSI: $GSI_TAR"
+          # Free ztOS intermediate rootfs tree before creating ext4 image
+          sudo rm -rf "$GITHUB_WORKSPACE/ztos-src/build/ztos/gsi/root" "$GITHUB_WORKSPACE/ztos-src/build/pkg-cache" || true
+          df -h
+          sudo chmod +x "$GITHUB_WORKSPACE/scripts/assemble-lavender.sh"
+          sudo GSI_TAR="$GSI_TAR" \
+               PMOS_DIR="$RUNNER_TEMP/pmos-lavender" \
+               REPO_DIR="$GITHUB_WORKSPACE" \
+               OUT_DIR="$GITHUB_WORKSPACE/release-assets" \
+               WORK_DIR="$RUNNER_TEMP/assemble-work" \
+               ZTOS_USER="zerone" \
+               ZTOS_PASS="toor" \
+               SSH_PUBKEY="$SSH_PUBKEY" \
+               "$GITHUB_WORKSPACE/scripts/assemble-lavender.sh"
+          sudo chown -R runner:runner "$GITHUB_WORKSPACE/release-assets"
+          ls -lh "$GITHUB_WORKSPACE/release-assets"
+
+      - name: Determine release tag
+        id: vars
+        run: |
+          VER="$(cat ztos-src/VERSION | tr -d '[:space:]')"
+          if [ -n "${{ github.event.inputs.tag_name }}" ]; then
+            TAG="${{ github.event.inputs.tag_name }}"
+          else
+            TAG="v${VER}-lavender-$(date -u +%Y%m%d-%H%M)"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.vars.outputs.tag }}
+          name: "ztOS ${{ steps.vars.outputs.version }} for Xiaomi Redmi Note 7 (lavender)"
+          body: |
+            ## ztOS ${{ steps.vars.outputs.version }} — Xiaomi Redmi Note 7 (`xiaomi-lavender`)
+
+            Built natively on ARM64 from [Zerone-Laboratories/ztOS](https://github.com/Zerone-Laboratories/ztOS) GSI + postmarketOS mainline `linux-postmarketos-qcom-sdm660` (`7.2.15`).
+
+            ### Default Credentials
+            - **Username**: `zerone`
+            - **Password**: `toor` (sudo enabled)
+            - **USB SSH**: `ssh zerone@172.16.42.1` (USB NCM + ACM serial `ttyGS0`)
+
+            ### Assets
+            - `ztos-lavender-rootfs.img.zst` — Sparse ext4 rootfs (`LABEL=pmOS_root`, flash to `userdata`; auto-expands on first boot)
+            - `ztos-lavender-boot-tianma.img` — Boot image for Tianma NT36672A panel
+            - `ztos-lavender-boot-shenchao.img` — Boot image for Shenchao NT36672A panel
+            - `ztos-lavender-boot-boe.img` — Boot image for BOE TD4320 panel
+            - `vbmeta-disabled.img` — AVB2 disabled vbmeta
+            - `flash.sh`, `build.json`, `SHA256SUMS.txt`
+          files: release-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
